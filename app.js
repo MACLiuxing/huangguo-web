@@ -123,8 +123,23 @@ function shapeResponse(path, raw) {
   if (p === '/' || p === '/categories') return raw;
   const d = raw && raw.data;
   if (!d) return raw;
-  // 详情：包成 list
-  if (/^\/detail\//.test(p)) return { list: [fromItem(d)], total: 1 };
+  // 详情：包成 list，并保留源站返回的剧集列表（播放页选集依赖它）
+  if (/^\/detail\//.test(p)) {
+    const item = fromItem(d);
+    // 源站 episodes: [{ep_num, title, duration, status}]
+    if (Array.isArray(d.episodes)) {
+      item.episodes = d.episodes.map(function (e) {
+        return { ep: String(e.ep_num != null ? e.ep_num : (e.ep != null ? e.ep : '')), title: e.title || ('第' + e.ep_num + '集'), duration: e.duration || 0 };
+      }).filter(function (e) { return e.ep !== ''; });
+    }
+    // 兜底：源站没给 episodes 时按集数生成
+    if (!item.episodes || !item.episodes.length) {
+      const n = Number(d.episode_count || d.total_episodes || 0);
+      item.episodes = [];
+      for (let i = 1; i <= n; i++) item.episodes.push({ ep: String(i), title: '第' + i + '集' });
+    }
+    return { list: [item], total: 1 };
+  }
   // 分类 / 搜索 / 榜单：items -> list
   if (d.items) {
     const pg = d.pagination || {};
