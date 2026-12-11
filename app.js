@@ -186,8 +186,10 @@ function remarksOf(it) {
 }
 
 function fromItem(it) {
+  // 榜单接口用 video_id，分类/搜索/详情用 id，两种都要认，否则榜单点开变成 id=undefined
+  const vid = it.id != null ? it.id : it.video_id;
   return {
-    vod_id: String(it.id),
+    vod_id: String(vid == null ? '' : vid),
     vod_name: cleanTitle(it.title),
     vod_pic: mediaUrl(it.cover || ''),
     vod_remarks: remarksOf(it),
