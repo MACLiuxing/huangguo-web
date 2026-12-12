@@ -143,7 +143,9 @@ function shapeResponse(path, raw) {
   // 分类 / 搜索 / 榜单：items -> list
   if (d.items) {
     const pg = d.pagination || {};
-    return { list: d.items.map(fromItem), total: pg.total || 0, page: pg.page || 1 };
+    // 页面读的是 pagecount 决定能否翻页，源站给的是 pages，两种都输出
+    const pageCount = pg.pages || pg.pagecount || pg.page_count || 1;
+    return { list: d.items.map(fromItem), total: pg.total || 0, page: pg.page || 1, pagecount: pageCount, pages: pageCount };
   }
   if (d.id) return { list: [fromItem(d)], total: 1 };
   return raw;
@@ -153,16 +155,26 @@ function shapeResponse(path, raw) {
 async function api(path, options) {
   const target = translatePath(path);
   const url = SITE + '/api' + target;
-  try {
-    const r = await fetch(url, Object.assign({ headers: Object.assign({}, UA_HEADERS) }, options || {}));
-    if (!r.ok) throw Error('HTTP ' + r.status);
-    return shapeResponse(path, await r.json());
-  } catch (e) {
-    // 直连失败才回落 Worker，路径用原始的 Worker 风格
-    const r2 = await fetch(WORKER + '/api' + path, Object.assign({ headers: Object.assign({}, UA_HEADERS) }, options || {}));
-    if (!r2.ok) throw e;
-    return await r2.json();
+  const opt = Object.assign({ headers: Object.assign({}, UA_HEADERS) }, options || {});
+  // 直连源站为主。源站本身是好的，偶发失败多是网络抖动，
+  // 所以先重试 2 次直连，实在不行才回落 Worker（作者的 Worker 常挂，不能指望它）。
+  let lastErr;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const r = await fetch(url, opt);
+      if (!r.ok) throw Error('HTTP ' + r.status);
+      return shapeResponse(path, await r.json());
+    } catch (e) {
+      lastErr = e;
+      if (attempt < 2) await new Promise((res) => setTimeout(res, 300 * (attempt + 1)));
+    }
   }
+  // 三次直连都失败，最后才尝试 Worker 兜底
+  try {
+    const r2 = await fetch(WORKER + '/api' + path, opt);
+    if (r2.ok) return await r2.json();
+  } catch (e) { /* 忽略，抛出最后的直连错误 */ }
+  throw lastErr || Error('网络请求失败');
 }
 
 // ===== 数据归一化 =====
@@ -308,11 +320,13 @@ const CATS_FALLBACK = [
   { type_id: 'ai-huanlian', type_name: 'AI换脸' },
   { type_id: 'ai-mogai', type_name: 'AI魔改' }
 ];
+// 源站只支持 latest / hot / new / collect 四种排序，
+// 原作者的 original / random 会返回 400，这里换成真实可用的值。
 const SORTS_FALLBACK = [
   { n: '最新更新', v: 'latest' },
   { n: '当前热播', v: 'hot' },
-  { n: '独家原创', v: 'original' },
-  { n: '随机推荐', v: 'random' }
+  { n: '最新上架', v: 'new' },
+  { n: '最多收藏', v: 'collect' }
 ];
 const RANK_TABS = [
   { n: '热播榜', v: 'hot' },
