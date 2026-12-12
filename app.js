@@ -513,6 +513,44 @@ async function getPlay(id, ep) {
   return { url: d.url, proxy: d.proxy || '', hevc: d.hevc || '', source: d.source || 'worker', declaredDuration: d.declaredDuration || 0 };
 }
 
+// ===== 通用分页器 =====
+// 用法：renderPager(el, {page, pages, total}, function(p){ loadPage(p); })
+// p 为 1-based 目标页码；渲染上一页/下一页/页码输入框/跳转/当前页与总页数。
+function renderPager(el, state, onGo) {
+  if (!el) return;
+  const page = Math.max(1, Number(state.page) || 1);
+  const pages = Math.max(1, Number(state.pages) || 1);
+  const total = Number(state.total) || 0;
+  const disabled = (p) => (p < 1 || p > pages);
+  el.innerHTML =
+    '<div class="pager">' +
+      '<button class="pg-btn" data-act="first"' + (page <= 1 ? ' disabled' : '') + '>« 首页</button>' +
+      '<button class="pg-btn" data-act="prev"' + (page <= 1 ? ' disabled' : '') + '>‹ 上一页</button>' +
+      '<span class="pg-info">第 <input class="pg-input" type="number" min="1" max="' + pages + '" value="' + page + '" inputmode="numeric"> / ' + pages + ' 页' + (total ? ' · 共 ' + total + ' 条' : '') + '</span>' +
+      '<button class="pg-btn" data-act="next"' + (page >= pages ? ' disabled' : '') + '>下一页 ›</button>' +
+      '<button class="pg-btn" data-act="last"' + (page >= pages ? ' disabled' : '') + '>末页 »</button>' +
+      '<button class="pg-go" data-act="go">跳转</button>' +
+    '</div>';
+  const input = el.querySelector('.pg-input');
+  function go(p) {
+    p = Math.floor(Number(p));
+    if (!isFinite(p) || disabled(p)) return;
+    if (typeof onGo === 'function') onGo(p);
+  }
+  el.querySelectorAll('.pg-btn').forEach(function (b) {
+    b.onclick = function () {
+      const act = b.dataset.act;
+      if (act === 'first') go(1);
+      else if (act === 'prev') go(page - 1);
+      else if (act === 'next') go(page + 1);
+      else if (act === 'last') go(pages);
+    };
+  });
+  const jump = el.querySelector('.pg-go');
+  if (jump) jump.onclick = function () { go(input && input.value); };
+  if (input) input.onkeydown = function (e) { if (e.key === 'Enter') go(input.value); };
+}
+
 // 页面就绪即开始监听新卡片并解封面
 if (typeof document !== "undefined") {
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bootCoverObserver);
